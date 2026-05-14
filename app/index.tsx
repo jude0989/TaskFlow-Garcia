@@ -1,162 +1,183 @@
-import { useState, useEffect } from "react";
-import { ScrollView, Alert, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { View, Text, Pressable, ScrollView } from 'react-native';
+import { useState, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import TaskStatistics from "../components/TaskStatistics";
-import TaskActions from "../components/TaskActions";
-import TaskInput from "../components/TaskInput";
-import TaskItem from "../components/TaskItems";
-import EmptyState from "../components/EmptyState";
+import ProductCard from '@/components/ProductCard';
+import CartList from '@/components/CartItem';
 
-type Task = {
-  id: number;
-  text: string;
-  completed: boolean;
-};
+import { products } from '@/data/products';
+import { Product, CartItem } from '@/types/products';
 
-const STORAGE_KEY = "taskflow_tasks";
+const storage = 'cart_storage'
 
-export default function Index() {
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [inputText, setInputText] = useState("");
+const Index = () => {
+
+  const productList = products
+  const [cart, setCart] = useState<CartItem[]>([])
+  const [showCart, setShowCart] = useState(false)
 
   useEffect(() => {
-    loadTasks();
-  }, []);
-
-  useEffect(() => {
-    saveTasks(tasks);
-  }, [tasks]);
-
-  const loadTasks = async () => {
-    try {
-      const stored = await AsyncStorage.getItem(STORAGE_KEY);
-      if (stored !== null) {
-        setTasks(JSON.parse(stored));
+    const loadCart = async () => {
+      try {
+        const data = await AsyncStorage.getItem(storage)
+        if (data) setCart(JSON.parse(data))
+      } catch (err) {
+        console.log('error loading cart:', err)
       }
-    } catch (error) {
-      console.log("Error loading tasks:", error);
     }
-  };
+    loadCart()
+  }, [])
 
-  const saveTasks = async (tasksToSave: Task[]) => {
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(tasksToSave));
-    } catch (error) {
-      console.log("Error saving tasks:", error);
+  const saveCart = async (updatedCart: CartItem[]) => {
+    await AsyncStorage.setItem(storage, JSON.stringify(updatedCart))
+  }
+
+  const addToCart = async (item: Product) => {
+    let updatedCart = [...cart]
+    let found = false
+
+    for (let i = 0; i < updatedCart.length; i++) {
+      if (updatedCart[i].id === item.id) {
+        found = true
+        updatedCart[i].cartQuantity = updatedCart[i].cartQuantity + 1
+        break
+      }
     }
-  };
 
-  const addTask = () => {
-    const trimmed = inputText.trim();
-    if (!trimmed) {
-      Alert.alert("Oops!", "Please enter a task before adding.");
-      return;
+    if (!found) {
+      updatedCart.push({ ...item, cartQuantity: 1 })
     }
-    const newTask: Task = {
-      id: tasks.length,
-      text: trimmed,
-      completed: false,
-    };
-    setTasks([...tasks, newTask]);
-    setInputText("");
-  };
 
-  const toggleTask = (id: number) => {
-    setTasks(
-      tasks.map((task) =>
-        task.id === id ? { ...task, completed: !task.completed } : task
-      )
-    );
-  };
+    setCart(updatedCart)
+    await saveCart(updatedCart)
+  }
 
-  const deleteTask = (id: number) => {
-    Alert.alert(
-      "Delete Task",
-      "Are you sure you want to delete this task?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => setTasks(tasks.filter((task) => task.id !== id)),
-        },
-      ],
-      { cancelable: true }
-    );
-  };
+  const increaseQuantity = async (id: number) => {
+    let updatedCart = [...cart]
 
-  const markAllComplete = () => {
-    if (tasks.length === 0) return;
-    setTasks(tasks.map((task) => ({ ...task, completed: true })));
-  };
-
-  const deleteAllCompleted = () => {
-    const completedCount = tasks.filter((t) => t.completed).length;
-    if (completedCount === 0) {
-      Alert.alert("Nothing to delete", "No completed tasks found.");
-      return;
+    for (let i = 0; i < updatedCart.length; i++) {
+      if (updatedCart[i].id === id) {
+        updatedCart[i].cartQuantity = updatedCart[i].cartQuantity + 1
+        break
+      }
     }
-    Alert.alert(
-      "Delete Completed",
-      `Delete all ${completedCount} completed task(s)?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => setTasks(tasks.filter((task) => !task.completed)),
-        },
-      ],
-      { cancelable: true }
-    );
-  };
 
-  const totalTasks = tasks.length;
-  const completedTasks = tasks.filter((t) => t.completed).length;
-  const pendingTasks = totalTasks - completedTasks;
+    setCart(updatedCart)
+    await saveCart(updatedCart)
+  }
+
+  const decreaseQuantity = async (id: number) => {
+    let updatedCart = [...cart]
+
+    for (let i = 0; i < updatedCart.length; i++) {
+      if (updatedCart[i].id === id) {
+        updatedCart[i].cartQuantity = updatedCart[i].cartQuantity - 1
+        break
+      }
+    }
+
+    let finalCart = []
+    for (let i = 0; i < updatedCart.length; i++) {
+      if (updatedCart[i].cartQuantity > 0) {
+        finalCart.push(updatedCart[i])
+      }
+    }
+
+    setCart(finalCart)
+    await saveCart(finalCart)
+  }
+
+  const removeFromCart = async (id: number) => {
+    let updatedCart = []
+    for (let i = 0; i < cart.length; i++) {
+      if (cart[i].id !== id) {
+        updatedCart.push({ ...cart[i] })
+      }
+    }
+
+    setCart(updatedCart)
+    await saveCart(updatedCart)
+  }
+
+  let total = 0
+  let totalQuantity = 0
+  for (let i = 0; i < cart.length; i++) {
+    total += cart[i].price * cart[i].cartQuantity
+    totalQuantity += cart[i].cartQuantity
+  }
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <ScrollView className="flex-1 bg-gray-100">
+      <View className="px-4 pt-14 pb-6">
 
-      <TaskStatistics
-        total={totalTasks}
-        completed={completedTasks}
-        pending={pendingTasks}
-      />
+        {/* Header */}
+        <View className="flex-row justify-between items-center mb-6">
+          <Text className="text-2xl font-bold text-gray-800">
+            {showCart ? 'My Cart' : 'Products'}
+          </Text>
+          <Pressable
+            className="bg-blue-500 px-4 py-2 rounded-full"
+            onPress={() => setShowCart(!showCart)}
+          >
+            <Text className="text-white font-semibold">
+              {showCart ? '← Back' : `Cart (${totalQuantity})`}
+            </Text>
+          </Pressable>
+        </View>
 
-      <TaskInput
-        value={inputText}
-        onChangeText={setInputText}
-        onAdd={addTask}
-      />
-
-      <TaskActions
-        onMarkAll={markAllComplete}
-        onDeleteCompleted={deleteAllCompleted}
-      />
-
-      <View className="h-px bg-gray-100 mx-4 mt-2" />
-
-      <ScrollView
-        className="flex-1"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {tasks.length === 0 ? (
-          <EmptyState />
-        ) : (
-          tasks.map((task) => (
-            <TaskItem
-              key={task.id}
-              task={task}
-              onToggle={toggleTask}
-              onDelete={deleteTask}
-            />
-          ))
+        {/* Product List */}
+        {!showCart && (
+          <View className="flex-row flex-wrap">
+            {productList.length === 0 ? (
+              <Text className="text-center text-gray-500 mt-10">No products available</Text>
+            ) : (
+              productList.map((item: Product) => (
+                <ProductCard
+                  key={item.id}
+                  item={item}
+                  onAddToCart={addToCart}
+                />
+              ))
+            )}
+          </View>
         )}
-      </ScrollView>
-    </SafeAreaView>
-  );
+
+        {/* Cart */}
+        {showCart && (
+          <View className="gap-3">
+            {cart.length === 0 ? (
+              <Text className="text-center text-gray-500 mt-10">Your cart is empty</Text>
+            ) : (
+              <>
+                {cart.map((item: CartItem) => (
+                  <CartList
+                    key={item.id}
+                    item={item}
+                    onIncrease={increaseQuantity}
+                    onDecrease={decreaseQuantity}
+                    onRemove={removeFromCart}
+                  />
+                ))}
+
+                {/* Summary */}
+                <View className="bg-white rounded-xl p-4 border border-gray-200 mt-2">
+                  <View className="flex-row justify-between mb-2">
+                    <Text className="text-gray-600">Total Items</Text>
+                    <Text className="font-semibold text-gray-800">{totalQuantity}</Text>
+                  </View>
+                  <View className="flex-row justify-between">
+                    <Text className="text-gray-800 font-bold text-lg">Grand Total</Text>
+                    <Text className="text-blue-600 font-bold text-lg">₱{total.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</Text>
+                  </View>
+                </View>
+              </>
+            )}
+          </View>
+        )}
+
+      </View>
+    </ScrollView>
+  )
 }
+
+export default Index
